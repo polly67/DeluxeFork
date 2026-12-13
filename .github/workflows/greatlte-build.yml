@@ -20,7 +20,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential cpio flex libssl-dev libelf-dev python-is-python3 python3 xz-utils zip
+          sudo apt-get install -y bc bison build-essential ccache cpio flex libssl-dev libelf-dev python-is-python3 python3 xz-utils zip
 
       - name: Build greatlte kernel and DTB
         env:
