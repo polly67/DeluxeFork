@@ -151,7 +151,7 @@ static struct user_arg_ptr ksu_sulog_user_argv(const char __user *const __user *
     struct user_arg_ptr argv;
 
 #ifdef CONFIG_COMPAT
-    if (unlikely(in_compat_syscall())) {
+    if (unlikely(is_compat_task())) {
         argv.is_compat = true;
         argv.ptr.compat = (const compat_uptr_t __user *)argv_user;
         return argv;
@@ -407,9 +407,12 @@ static struct ksu_sulog_pending_event *ksu_sulog_capture(__u16 event_type, const
     event->filename_len = filename_len;
     event->argv_len = argv_len;
 
-    if (check_add_overflow((__u32)sizeof(*event), filename_len, &payload_len) ||
-        check_add_overflow(payload_len, argv_len, &payload_len))
+    if (filename_len > (__u32)~0U - (__u32)sizeof(*event))
         goto out_free_payload;
+    payload_len = (__u32)sizeof(*event) + filename_len;
+    if (argv_len > (__u32)~0U - payload_len)
+        goto out_free_payload;
+    payload_len += argv_len;
 
     pending->event_type = event_type;
     pending->payload = payload;
