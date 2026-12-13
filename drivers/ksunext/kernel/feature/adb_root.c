@@ -1,4 +1,5 @@
 #include <asm/ptrace.h>
+#include <linux/kernel.h>
 #include <linux/namei.h>
 #include <linux/path.h>
 #include <linux/printk.h>
@@ -77,7 +78,7 @@ static long setup_ld_preload(struct pt_regs *regs, unsigned long *envp_p)
 
     envp = untagged_addr((unsigned long)*envp_p);
 
-    ld_preload_p = stackp = ALIGN_DOWN(stackp - sizeof(kLdPreload), 8);
+    ld_preload_p = stackp = round_down(stackp - sizeof(kLdPreload), 8);
     ret = copy_to_user((void __user *)(uintptr_t)ld_preload_p,
 		       kLdPreload, sizeof(kLdPreload));
     if (ret != 0) {
@@ -85,7 +86,7 @@ static long setup_ld_preload(struct pt_regs *regs, unsigned long *envp_p)
         return -EFAULT;
     }
 
-    ld_library_path_p = stackp = ALIGN_DOWN(stackp - sizeof(kLdLibraryPath), 8);
+    ld_library_path_p = stackp = round_down(stackp - sizeof(kLdLibraryPath), 8);
     ret = copy_to_user((void __user *)(uintptr_t)ld_library_path_p,
 		       kLdLibraryPath, sizeof(kLdLibraryPath));
     if (ret != 0) {
