@@ -49,6 +49,7 @@ jobs:
           cp arch/arm64/boot/Image deluxe/great/split_img/greatlte.img-zImage
           cp arch/arm64/boot/dtb.img deluxe/great/split_img/greatlte.img-dt
           chmod 644 deluxe/great/split_img/greatlte.img-zImage deluxe/great/split_img/greatlte.img-dt
+          chmod +x deluxe/aik_linux/bin/cpio
           (cd deluxe/great && bash ../aik_linux/repackimg.sh)
           test -s deluxe/great/image-new.img
           mkdir -p dist
