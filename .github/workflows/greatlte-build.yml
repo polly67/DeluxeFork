@@ -22,6 +22,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache cpio flex libssl-dev libelf-dev python-is-python3 python3 xz-utils zip
 
+      - name: Prepare pinned WireGuard source
+        env:
+          WIREGUARD_REV: 18fbcd68a35a892527345dc5679d0b2d860ee004
+        run: |
+          git clone --depth 1 --branch v1.0.20220627 https://github.com/WireGuard/wireguard-linux-compat.git "$RUNNER_TEMP/wireguard"
+          test "$(git -C "$RUNNER_TEMP/wireguard" rev-parse HEAD)" = "$WIREGUARD_REV"
+          test ! -e net/wireguard
+          cp -a "$RUNNER_TEMP/wireguard/src" net/wireguard
+          sed -i 's/tristate/bool/;s/default m/default y/;' net/wireguard/Kconfig
+          touch net/wireguard/.check
+
       - name: Build greatlte kernel and DTB
         env:
           ANDROID_MAJOR_VERSION: p
