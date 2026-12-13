@@ -44,34 +44,13 @@ jobs:
           test -s arch/arm64/boot/Image
           test -s arch/arm64/boot/dtb.img
 
-      - name: Repack greatlte boot image
-        run: |
-          cp arch/arm64/boot/Image deluxe/great/split_img/greatlte.img-zImage
-          cp arch/arm64/boot/dtb.img deluxe/great/split_img/greatlte.img-dt
-          chmod 644 deluxe/great/split_img/greatlte.img-zImage deluxe/great/split_img/greatlte.img-dt
-          chmod +x deluxe/aik_linux/bin/cpio
-          (cd deluxe/great && bash ../aik_linux/repackimg.sh)
-          test -s deluxe/great/image-new.img
-          mkdir -p dist
-          cp deluxe/great/image-new.img dist/greatlte.img
-
-      - name: Package AnyKernel3 installer
-        env:
-          ANYKERNEL3_REV: 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
-        run: |
-          git clone https://github.com/osm0sis/AnyKernel3.git anykernel
-          git -C anykernel checkout "$ANYKERNEL3_REV"
-          rm -rf anykernel/.git
-          cp arch/arm64/boot/Image anykernel/Image
-          cp arch/arm64/boot/dtb.img anykernel/dtb.img
-          cp .github/anykernel-greatlte.sh anykernel/anykernel.sh
-          mkdir -p dist
-          (cd anykernel && zip -r9 "${GITHUB_WORKSPACE}/dist/DeluxeKernel-greatlte-AnyKernel.zip" . -x '.git/*' 'README.md' 'LICENSE' '.*')
-
-      - name: Upload image and flashable zip
+      # Repack locally: preserve the expensive build outputs before any packaging.
+      - name: Upload raw kernel and DTB for local repacking
         uses: actions/upload-artifact@v4
         with:
-          name: DeluxeKernel-greatlte-${{ github.sha }}
-          path: dist/*
+          name: greatlte-raw-${{ github.sha }}
+          path: |
+            arch/arm64/boot/Image
+            arch/arm64/boot/dtb.img
           if-no-files-found: error
           retention-days: 30
