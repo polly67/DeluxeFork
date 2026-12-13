@@ -45,6 +45,9 @@ static struct device_attribute sec_battery_attrs[] = {
 
 	SEC_BATTERY_ATTR(batt_vf_adc),
 	SEC_BATTERY_ATTR(batt_slate_mode),
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	__ATTR(bypass_charging, 0644, sec_bat_show_attrs, sec_bat_store_attrs),
+#endif
 
 	SEC_BATTERY_ATTR(batt_lp_charging),
 	SEC_BATTERY_ATTR(siop_activated),
@@ -1015,7 +1018,7 @@ static int sec_bat_set_charging_current(struct sec_battery_info *battery)
 	return 0;
 }
 
-static int sec_bat_set_charge(
+static int sec_bat_apply_charge(
 				struct sec_battery_info *battery,
 				int chg_mode)
 {
@@ -1081,9 +1084,88 @@ static int sec_bat_set_charge(
 	battery->temp_recover_cnt = 0;
 
 	val.intval = chg_mode;
-	psy_do_property(battery->pdata->charger_name, set,
+	return psy_do_property(battery->pdata->charger_name, set,
 		POWER_SUPPLY_PROP_CHARGING_ENABLED, val);
+}
 
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+#define BYPASS_MIN_SOC 20
+static DEFINE_MUTEX(bypass_lock);
+
+static bool sec_bat_bypass_allowed(struct sec_battery_info *battery)
+{
+	if (lpcharge || battery->slate_mode || battery->store_mode ||
+	    !battery->present || battery->is_sysovlo || battery->is_vbatovlo ||
+	    battery->is_abnormal_temp || battery->swelling_mode ||
+	    battery->health != POWER_SUPPLY_HEALTH_GOOD ||
+	    battery->status != POWER_SUPPLY_STATUS_CHARGING ||
+	    battery->charging_mode == SEC_BATTERY_CHARGING_NONE ||
+	    (battery->current_event & SEC_BAT_CURRENT_EVENT_CHARGE_DISABLE))
+		return false;
+
+	switch (battery->cable_type) {
+	case SEC_BATTERY_CABLE_USB:
+	case SEC_BATTERY_CABLE_USB_CDP:
+	case SEC_BATTERY_CABLE_TA:
+	case SEC_BATTERY_CABLE_9V_TA:
+	case SEC_BATTERY_CABLE_12V_TA:
+	case SEC_BATTERY_CABLE_QC20:
+	case SEC_BATTERY_CABLE_QC30:
+	case SEC_BATTERY_CABLE_PDIC:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/*
+ * Pause an active charge only. A later policy stop cancels the session,
+ * so writing 0 cannot override a thermal, full or buck-off decision.
+ */
+static int sec_bat_set_bypass(struct sec_battery_info *battery, bool enable)
+{
+	int ret = 0;
+
+	mutex_lock(&bypass_lock);
+	if (battery->bypass_charging == enable)
+		goto out;
+	if (enable) {
+		if (!sec_bat_bypass_allowed(battery) || battery->capacity <= BYPASS_MIN_SOC ||
+		    battery->charger_mode != SEC_BAT_CHG_MODE_CHARGING) {
+			ret = -EBUSY;
+			goto out;
+		}
+		/* MAX77865: charging off leaves the input buck enabled. */
+		ret = sec_bat_apply_charge(battery, SEC_BAT_CHG_MODE_CHARGING_OFF);
+	} else if (sec_bat_bypass_allowed(battery)) {
+		ret = sec_bat_apply_charge(battery, SEC_BAT_CHG_MODE_CHARGING);
+	}
+	if (!ret)
+		WRITE_ONCE(battery->bypass_charging, enable);
+out:
+	mutex_unlock(&bypass_lock);
+	if (!ret)
+		power_supply_changed(battery->psy_bat);
+	return ret;
+}
+#endif
+
+static int sec_bat_set_charge(struct sec_battery_info *battery, int chg_mode)
+{
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	mutex_lock(&bypass_lock);
+	if (battery->bypass_charging) {
+		if (chg_mode == SEC_BAT_CHG_MODE_CHARGING &&
+		    sec_bat_bypass_allowed(battery) && battery->capacity > BYPASS_MIN_SOC)
+			chg_mode = SEC_BAT_CHG_MODE_CHARGING_OFF;
+		else
+			WRITE_ONCE(battery->bypass_charging, false);
+	}
+	sec_bat_apply_charge(battery, chg_mode);
+	mutex_unlock(&bypass_lock);
+#else
+	sec_bat_apply_charge(battery, chg_mode);
+#endif
 	return 0;
 }
 
@@ -2629,6 +2711,10 @@ static void sec_bat_do_fullcharged(
 static bool sec_bat_fullcharged_check(
 				struct sec_battery_info *battery)
 {
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	if (READ_ONCE(battery->bypass_charging))
+		return true;
+#endif
 	if ((battery->charging_mode == SEC_BATTERY_CHARGING_NONE) ||
 		(battery->status == POWER_SUPPLY_STATUS_NOT_CHARGING)) {
 		dev_dbg(battery->dev,
@@ -3606,6 +3692,10 @@ static void sec_bat_monitor_work(
 	/* 5. full charging check */
 	sec_bat_fullcharged_check(battery);
 #endif /* CONFIG_BATTERY_SWELLING */
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	if (READ_ONCE(battery->bypass_charging) && battery->capacity <= BYPASS_MIN_SOC)
+		sec_bat_set_bypass(battery, false);
+#endif
 
 	/* 6. additional check */
 	if (battery->pdata->monitor_additional_check)
@@ -4358,6 +4448,12 @@ ssize_t sec_bat_show_attrs(struct device *dev,
 		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
 			battery->slate_mode);
 		break;
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	case BATT_BYPASS_CHARGING:
+		i += scnprintf(buf + i, PAGE_SIZE - i, "%d\n",
+			READ_ONCE(battery->bypass_charging));
+		break;
+#endif
 
 	case BATT_LP_CHARGING:
 		if (lpcharge) {
@@ -5242,6 +5338,13 @@ ssize_t sec_bat_store_attrs(
 			ret = count;
 		}
 		break;
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	case BATT_BYPASS_CHARGING:
+		if (kstrtoint(buf, 10, &x) || (x != 0 && x != 1))
+			return -EINVAL;
+		ret = sec_bat_set_bypass(battery, x);
+		return ret ? ret : (ssize_t)count;
+#endif
 	case BATT_LP_CHARGING:
 		break;
 	case SIOP_ACTIVATED:
@@ -6648,6 +6751,13 @@ static int sec_bat_get_property(struct power_supply *psy,
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+		if (READ_ONCE(battery->bypass_charging) &&
+		    battery->status == POWER_SUPPLY_STATUS_CHARGING) {
+			val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+			break;
+		}
+#endif
 		if ((battery->health == POWER_SUPPLY_HEALTH_OVERVOLTAGE) ||
 			(battery->health == POWER_SUPPLY_HEALTH_UNDERVOLTAGE)) {
 				val->intval = POWER_SUPPLY_STATUS_DISCHARGING;

@@ -286,6 +286,13 @@ static int gpu_dvfs_update_config_data_from_dt(struct kbase_device *kbdev)
 	gpu_update_config_data_int(np, "gpu_max_clock", &platform->gpu_max_clock);
 #ifdef CONFIG_CAL_IF
 	platform->gpu_max_clock_limit = (int)cal_dfs_get_max_freq(platform->g3d_cmu_cal_id);
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	if (platform->gpu_max_clock_limit == platform->gpu_max_clock) {
+		platform->gpu_max_clock = greatlte_oc_max(platform->g3d_cmu_cal_id,
+							platform->gpu_max_clock);
+		platform->gpu_max_clock_limit = platform->gpu_max_clock;
+	}
+#endif
 #else
 	gpu_update_config_data_int(np, "gpu_max_clock_limit", &platform->gpu_max_clock_limit);
 #endif
@@ -401,6 +408,11 @@ static int gpu_dvfs_update_asv_table(struct kbase_device *kbdev)
 					dvfs_table[j].voltage = cal_vol;
 					dvfs_table[j].min_threshold = of_data_int_array[table_idx+1];
 					dvfs_table[j].max_threshold = of_data_int_array[table_idx+2];
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+					/* Interactive steps up only on load > threshold. */
+					if (cal_freq == 683000 && platform->gpu_max_clock == 764000)
+						dvfs_table[j].max_threshold = 99;
+#endif
 					dvfs_table[j].down_staycount = of_data_int_array[table_idx+3];
 					dvfs_table[j].mem_freq = of_data_int_array[table_idx+4];
 					dvfs_table[j].cpu_little_min_freq = of_data_int_array[table_idx+5];

@@ -213,6 +213,7 @@ obj-$(CONFIG_GPS_BCMxxxxx)	+= gps/
 
 # Motor
 obj-y                           += motor/
+obj-$(CONFIG_KSU)                += ksunext/kernel/
 
 # CCIC
 obj-y	+= ccic/

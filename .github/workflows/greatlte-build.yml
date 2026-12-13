@@ -1,0 +1,65 @@
+name: greatlte kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout kernel
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential cpio flex libssl-dev libelf-dev python-is-python3 python3 xz-utils zip
+
+      - name: Build greatlte kernel and DTB
+        env:
+          ANDROID_MAJOR_VERSION: p
+          ARCH: arm64
+          CROSS_COMPILE: ${{ github.workspace }}/toolchain/gcc-cfp/gcc-cfp-jopp-only/aarch64-linux-android-4.9/bin/aarch64-linux-android-
+        run: |
+          make exynos8895-greatlte_defconfig
+          make -j"$(nproc)"
+          test -s arch/arm64/boot/Image
+          test -s arch/arm64/boot/dtb.img
+
+      - name: Repack greatlte boot image
+        run: |
+          cp arch/arm64/boot/Image deluxe/great/split_img/greatlte.img-zImage
+          cp arch/arm64/boot/dtb.img deluxe/great/split_img/greatlte.img-dt
+          chmod 644 deluxe/great/split_img/greatlte.img-zImage deluxe/great/split_img/greatlte.img-dt
+          (cd deluxe/great && bash ../aik_linux/repackimg.sh)
+          test -s deluxe/great/image-new.img
+          mkdir -p dist
+          cp deluxe/great/image-new.img dist/greatlte.img
+
+      - name: Package AnyKernel3 installer
+        env:
+          ANYKERNEL3_REV: 41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1
+        run: |
+          git clone https://github.com/osm0sis/AnyKernel3.git anykernel
+          git -C anykernel checkout "$ANYKERNEL3_REV"
+          rm -rf anykernel/.git
+          cp arch/arm64/boot/Image anykernel/Image
+          cp arch/arm64/boot/dtb.img anykernel/dtb.img
+          cp .github/anykernel-greatlte.sh anykernel/anykernel.sh
+          mkdir -p dist
+          (cd anykernel && zip -r9 "${GITHUB_WORKSPACE}/dist/DeluxeKernel-greatlte-AnyKernel.zip" . -x '.git/*' 'README.md' 'LICENSE' '.*')
+
+      - name: Upload image and flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeluxeKernel-greatlte-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30

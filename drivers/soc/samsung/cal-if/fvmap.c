@@ -17,6 +17,78 @@
 void __iomem *fvmap_base;
 void __iomem *sram_fvmap_base;
 
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+/* Experimental boot opt-in: big = 1, little = 2, GPU = 4. */
+static unsigned int greatlte_oc_mask;
+
+static int __init greatlte_oc_setup(char *str)
+{
+	unsigned int mask;
+
+	if (!str || kstrtouint(str, 0, &mask) || mask > 7)
+		return -EINVAL;
+	greatlte_oc_mask = mask;
+	return 0;
+}
+early_param("greatlte.oc", greatlte_oc_setup);
+
+/*
+ * Require the whole path down to the stock level in both clock tables.
+ * CAL pairs ECT rates and firmware voltages by index, not by frequency.
+ * This opts in to rates above the normal ASV ceiling, without changing
+ * the voltage map or the limits reported to other CAL clients.
+ */
+unsigned int greatlte_oc_max(unsigned int id, unsigned int stock)
+{
+	static const struct {
+		const char *name;
+		unsigned int rates[4];
+		unsigned int count;
+	} profiles[] = {
+		{ "dvfs_cpucl0", { 2574000, 2496000, 2314000 }, 3 },
+		{ "dvfs_cpucl1", { 1794000, 1690000 }, 2 },
+		{ "dvfs_g3d", { 764000, 683000, 572000, 546000 }, 4 },
+	};
+	struct fvmap_header *header = fvmap_base;
+	struct rate_volt_header *fv;
+	struct vclk *clk;
+	unsigned int p, i, j, prev_volt = UINT_MAX;
+	const unsigned int *rates;
+
+	if (!greatlte_oc_mask || !IS_ACPM_VCLK(id) || !header)
+		return stock;
+	clk = cmucal_get_node(id);
+	if (!clk || !clk->lut)
+		return stock;
+	for (p = 0; p < ARRAY_SIZE(profiles); p++)
+		if ((greatlte_oc_mask & BIT(p)) && !strcmp(clk->name, profiles[p].name))
+			break;
+	if (p == ARRAY_SIZE(profiles))
+		return stock;
+	rates = profiles[p].rates;
+	header += GET_IDX(id);
+	if (stock != rates[profiles[p].count - 1] || clk->max_freq != stock ||
+	    header->num_of_lv != clk->num_rates)
+		goto fallback;
+	fv = fvmap_base + header->o_ratevolt;
+	for (i = 0; i < clk->num_rates && clk->lut[i].rate > rates[0]; i++)
+		;
+	for (j = 0; j < profiles[p].count; j++, i++) {
+		if (i >= clk->num_rates || clk->lut[i].rate != rates[j] ||
+		    fv->table[i].rate != rates[j] || !fv->table[i].volt ||
+		    fv->table[i].volt == UINT_MAX || fv->table[i].volt > prev_volt)
+			goto fallback;
+		prev_volt = fv->table[i].volt;
+	}
+	pr_info("greatlte OC: %s requested max %u kHz\n", clk->name, rates[0]);
+	return rates[0];
+
+fallback:
+	pr_warn("greatlte OC: %s table mismatch, keeping %u kHz\n", clk->name, stock);
+	return stock;
+}
+#endif
+
 int init_margin_table[10];
 
 int set_mif_volt;

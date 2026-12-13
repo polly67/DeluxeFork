@@ -393,6 +393,9 @@ struct sec_battery_info {
 	bool factory_mode;
 	bool store_mode;
 	bool slate_mode;
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	bool bypass_charging;
+#endif
 
 	/* MTBF test for CMCC */
 	bool is_hc_usb;
@@ -513,6 +516,9 @@ enum {
 
 	BATT_VF_ADC,
 	BATT_SLATE_MODE,
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	BATT_BYPASS_CHARGING,
+#endif
 
 	BATT_LP_CHARGING,
 	SIOP_ACTIVATED,

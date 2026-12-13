@@ -58,6 +58,11 @@
 #include <linux/compat.h>
 #include <linux/user_namespace.h>
 
+#ifdef CONFIG_KSU
+extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
+			       void *argv, void *envp, int *flags);
+#endif
+
 #include <asm/uaccess.h>
 #include <asm/mmu_context.h>
 #include <asm/tlb.h>
@@ -1755,6 +1760,12 @@ static int do_execveat_common(int fd, struct filename *filename,
 
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
+
+#ifdef CONFIG_KSU
+	retval = ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+	if (retval)
+		return retval;
+#endif
 
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from

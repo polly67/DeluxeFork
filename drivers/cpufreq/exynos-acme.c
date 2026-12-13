@@ -967,6 +967,10 @@ static __init void set_boot_qos(struct exynos_cpufreq_domain *domain,
 	 * between max frequency of domain and the value defined in device tree.
 	 */
 	boot_qos = domain->max_freq;
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	/* Don't pin an experimental operating point for the 40s boot boost. */
+	boot_qos = min_t(unsigned int, boot_qos, cal_dfs_get_max_freq(domain->cal_id));
+#endif
 	if (!of_property_read_u32(dn, "pm_qos-booting", &val))
 		boot_qos = min(boot_qos, val);
 
@@ -1206,6 +1210,9 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 
 	/* Initialize frequency scaling */
 	domain->max_freq = cal_dfs_get_max_freq(domain->cal_id);
+#ifdef CONFIG_EXYNOS_DTB_GREAT
+	domain->max_freq = greatlte_oc_max(domain->cal_id, domain->max_freq);
+#endif
 	domain->min_freq = cal_dfs_get_min_freq(domain->cal_id);
 
 	/*
